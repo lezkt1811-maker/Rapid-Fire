@@ -88,6 +88,11 @@ button:disabled { color: #7D87B3; cursor: default; }
 select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .online { display: flex; gap: .7rem; align-items: flex-start; font-size: .9rem; color: var(--soft); padding: .4rem 0; }
 .online input { flex: none; width: 1.4rem; height: 1.4rem; margin: 0; accent-color: var(--cyan); }
+.help { padding: 0 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: .9rem; }
+.help summary { padding: .8rem 0; font-weight: 600; cursor: pointer; }
+.help p { margin: 0 0 .5rem; }
+.help ol { margin: 0 0 1rem; padding-left: 1.3rem; }
+.help li { margin-bottom: .35rem; }
 .note { margin: 0; font-size: .875rem; color: var(--soft); }
 
 .dock {

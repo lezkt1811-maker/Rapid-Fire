@@ -21,7 +21,7 @@
     'language-unavailable': 'This voice isn\'t installed. Choose another voice, then press RESUME.',
     'voice-unavailable': 'This voice isn\'t installed. Choose another voice, then press RESUME.'
   };
-  var NO_VOICES = 'No voices found on this device, so I can\'t read aloud yet. On Android, open Settings, search for "text-to-speech", install a voice, then reload this page. You can still type and copy.';
+  var NO_VOICES = 'No American woman\'s voice found on this device, so I can\'t read aloud yet. On Android, open Settings, search for "text-to-speech", install English (United States), then reload this page. You can still type and copy.';
 
   /* ---------- typing ---------- */
   var queued = false, saveTimer = 0;
@@ -69,10 +69,29 @@
   /* ---------- voices ---------- */
   function key(v) { return v.voiceURI + '|' + v.lang; }
   function lang(v) { return v.lang.replace('_', '-'); }
-  function langName(code) {
-    try { return new Intl.DisplayNames([navigator.language || 'en'], { type: 'language' }).of(code) || code; } catch (e) { return code; }
+  function isAmerican(v) { return /^(en|eng)-(US|USA)\b/i.test(lang(v)); }
+
+  // Browsers don't say whether a voice is a woman's, so go by the names that
+  // Apple, Microsoft and Google give theirs. Best sounding first.
+  var WOMEN = ['ava', 'zoe', 'allison', 'samantha', 'joelle', 'noelle', 'nicky', 'susan', 'aria', 'jenny', 'emma', 'michelle', 'nancy', 'google us english', 'zira', 'victoria', 'kathy', 'female', 'woman'];
+  var OTHERS = /\b(male|man|alex|fred|tom|evan|nathan|aaron|ralph|junior|bruce|lee|david|mark|guy|andrew|brian|christopher|eric|roger|steffan|ana|albert|bad news|good news|bahh|bells|boing|bubbles|cellos|deranged|hysterical|jester|organ|superstar|trinoids|whisper|wobble|zarvox|agnes|princess|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
+  function womanRank(v) {
+    var n = v.name.toLowerCase();
+    for (var i = 0; i < WOMEN.length; i++) if (new RegExp('\\b' + WOMEN[i] + '\\b').test(n)) return i;
+    return -1;
   }
-  function isEnglish(v) { return /^en\b/i.test(lang(v)); }
+  function score(v) {
+    var r = womanRank(v);
+    return (r < 0 ? 50 : r) - (/natural|neural|premium|enhanced|siri/i.test(v.name + v.voiceURI) ? 100 : 0) - (v.default ? .5 : 0);
+  }
+  // American women's voices only. If none is marked as one, use American voices of unknown
+  // type (Android lists just "English United States"), leaving out known men and novelties.
+  function pick(list) {
+    var us = list.filter(isAmerican);
+    var women = us.filter(function (v) { return womanRank(v) >= 0 && !OTHERS.test(v.name); });
+    if (!women.length) women = us.filter(function (v) { return !OTHERS.test(v.name); });
+    return women.sort(function (a, b) { return score(a) - score(b) || a.name.localeCompare(b.name); });
+  }
 
   function chosen() {
     return voices.filter(function (v) { return key(v) === voiceSel.value; })[0] || null;
@@ -81,39 +100,31 @@
 
   function fillVoices() {
     var all = synth.getVoices() || [];
-    var online = all.filter(function (v) { return v.localService === false; });
+    var online = pick(all.filter(function (v) { return v.localService === false; }));
     $('onlineRow').hidden = !online.length;
-    voices = onlineBox.checked ? all.slice() : all.filter(function (v) { return v.localService !== false; });
+    voices = pick(all.filter(function (v) { return onlineBox.checked || v.localService !== false; }));
     if (!voices.length) {
       voiceSel.disabled = true;
+      $('voiceRow').hidden = false;
       voiceSel.replaceChildren(new Option(searching && !all.length ? 'Loading voices…' : 'No voices found'));
-      if (online.length) say('This device only has online voices. To use one, tick "Show online voices too".', true);
+      if (online.length) say('The only American woman\'s voices here are online ones. To use one, tick "Show online voices too".', true);
       refresh();
       return;
     }
 
-    var home = (navigator.language || 'en').toLowerCase();
-    function rank(v) { return (lang(v).toLowerCase() === home ? 0 : 1) + (v.default ? 0 : .5); }
-    var sorted = voices.slice().sort(function (a, b) {
-      return isEnglish(b) - isEnglish(a) ||
-        (isEnglish(a) ? rank(a) - rank(b) : langName(lang(a)).localeCompare(langName(lang(b)))) ||
-        a.name.localeCompare(b.name);
-    });
-    var groups = [document.createElement('optgroup'), document.createElement('optgroup')];
-    groups[0].label = 'English'; groups[1].label = 'Other languages';
-    var seen = {};
-    sorted.forEach(function (v) {
+    var seen = {}, options = [];
+    voices.forEach(function (v) {
       if (seen[key(v)]) return;
       seen[key(v)] = true;
-      var label = v.name + ' (' + langName(lang(v)) + ')' + (v.localService === false ? ', online' : '');
-      groups[isEnglish(v) ? 0 : 1].append(new Option(label, key(v)));
+      options.push(new Option(v.name + (v.localService === false ? ' (online)' : ''), key(v)));
     });
     var want = voiceSel.disabled ? load('localStorage', 'freespeak-voice') : voiceSel.value;
-    voiceSel.replaceChildren.apply(voiceSel, groups.filter(function (g) { return g.children.length; }));
-    voiceSel.value = want && seen[want] ? want : key(sorted[0]);
+    voiceSel.replaceChildren.apply(voiceSel, options);
+    $('voiceRow').hidden = options.length < 2; // nothing to choose
+    voiceSel.value = want && seen[want] ? want : key(voices[0]);
     voiceSel.disabled = false;
     searching = false;
-    if (status.textContent === NO_VOICES || /online voices/.test(status.textContent)) say('');
+    if (status.textContent === NO_VOICES || /online ones/.test(status.textContent)) say('');
     applySettings();
     refresh();
     if (waiting) { waiting = false; start(); }

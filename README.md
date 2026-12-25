@@ -2,10 +2,12 @@
 
 ## FreeSpeak
 
-A free type-and-listen website. Type whatever comes to mind, press **PLAY MY WORDS**, and hear exactly what you typed read aloud.
+A free type-and-listen website. Type whatever comes to mind, press **START**, and hear exactly what you typed read aloud.
 
 - Your words are never corrected, rewritten or rearranged.
 - It uses the voices already on your device through the browser's Web Speech API. They are not premium AI voices, and how natural they sound depends on your device.
+- **Guess my sentences** adds pauses where a sentence seems to end, for text typed without punctuation. It only changes the timing, never the words, and works for English. Turn it off to hear your text with no guessing.
+- A dial sets the voice speed, from 30% to 150% of normal.
 - No accounts, API keys, tracking or server. The page's security policy blocks it from sending data anywhere.
 - Online voices, which some browsers offer, send text to the browser's maker. They stay hidden unless you turn them on.
 

@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var box = $('text'), playBtn = $('play'), stopBtn = $('stop'), replayBtn = $('replay');
+  var box = $('text'), playBtn = $('play'), stopBtn = $('stop'), pauseBtn = $('pause'), replayBtn = $('replay');
   var copyBtn = $('copy'), clearBtn = $('clear'), voiceSel = $('voice'), onlineBox = $('online');
   var status = $('status'), now = $('now'), bar = $('bar');
   var synth = window.speechSynthesis;
@@ -77,8 +77,7 @@
   function chosen() {
     return voices.filter(function (v) { return key(v) === voiceSel.value; })[0] || null;
   }
-  function rate() { return Number(document.querySelector('input[name=speed]:checked').value); }
-  function applySettings() { if (player && chosen()) player.setup(chosen(), rate()); }
+  function applySettings() { if (player && chosen()) player.setup(chosen(), speed / 100, $('guess').checked); }
 
   function fillVoices() {
     var all = synth.getVoices() || [];
@@ -124,9 +123,57 @@
     save('localStorage', 'freespeak-voice', voiceSel.value);
     applySettings();
   });
-  document.querySelectorAll('input[name=speed]').forEach(function (r) {
-    r.addEventListener('change', function () { save('localStorage', 'freespeak-speed', r.value); applySettings(); });
+
+  /* ---------- speed dial ---------- */
+  // Percent of the voice's normal speed. The dial sweeps 270 degrees, open at the bottom.
+  var MIN = 30, MAX = 150, STEP = 5, speed = 70, dial = $('dial'), settle = 0;
+  function setSpeed(v) {
+    speed = Math.max(MIN, Math.min(MAX, Math.round(v / STEP) * STEP));
+    var turn = (speed - MIN) / (MAX - MIN) * 270;
+    $('dialFill').setAttribute('stroke-dasharray', turn + ' ' + (360 - turn));
+    $('dialKnob').setAttribute('transform', 'rotate(' + (135 + turn) + ' 60 60)');
+    $('dialValue').textContent = speed + '%';
+    dial.setAttribute('aria-valuemin', MIN);
+    dial.setAttribute('aria-valuemax', MAX);
+    dial.setAttribute('aria-valuenow', speed);
+    dial.setAttribute('aria-valuetext', speed + ' percent of normal speed');
+    $('slower').disabled = speed === MIN;
+    $('faster').disabled = speed === MAX;
+  }
+  function changeSpeed(v) {
+    setSpeed(v);
+    save('localStorage', 'freespeak-dial', speed);
+    // Wait until the dial settles, so the voice doesn't stutter while it turns.
+    clearTimeout(settle); settle = setTimeout(applySettings, 300);
+  }
+  function turnTo(e, first) {
+    var r = dial.getBoundingClientRect();
+    var x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+    if (Math.hypot(x, y) < r.width * .15) return; // too close to the middle to tell
+    var turn = (Math.atan2(y, x) * 180 / Math.PI - 135 + 720) % 360;
+    if (turn > 270) turn = turn > 315 ? 0 : 270;
+    var v = MIN + turn / 270 * (MAX - MIN);
+    // Dragging past an end stays there instead of flipping to the other end.
+    if (!first && Math.abs(v - speed) > (MAX - MIN) / 2) return;
+    changeSpeed(v);
+  }
+  var turning = false;
+  dial.addEventListener('pointerdown', function (e) {
+    if (e.button) return;
+    turning = true;
+    try { dial.setPointerCapture(e.pointerId); } catch (x) {}
+    turnTo(e, true);
   });
+  dial.addEventListener('pointermove', function (e) { if (turning) turnTo(e, false); });
+  ['pointerup', 'pointercancel'].forEach(function (t) { dial.addEventListener(t, function () { turning = false; }); });
+  dial.addEventListener('keydown', function (e) {
+    var to = { ArrowUp: speed + STEP, ArrowRight: speed + STEP, ArrowDown: speed - STEP, ArrowLeft: speed - STEP, Home: MIN, End: MAX }[e.key];
+    if (to === undefined) return;
+    e.preventDefault(); changeSpeed(to);
+  });
+  $('slower').addEventListener('click', function () { changeSpeed(speed - STEP); });
+  $('faster').addEventListener('click', function () { changeSpeed(speed + STEP); });
+  $('guess').addEventListener('change', function () { save('localStorage', 'freespeak-guess', this.checked ? '1' : '0'); applySettings(); });
   onlineBox.addEventListener('change', function () {
     if (player) player.stop();
     fillVoices();
@@ -134,7 +181,7 @@
 
   /* ---------- playback ---------- */
   function start() {
-    if (!box.value.trim()) { say('Type something first, then press play.'); box.focus(); return; }
+    if (!box.value.trim()) { say('Type something first, then press START.'); box.focus(); return; }
     if (!voices.length) {
       fillVoices();
       if (!voices.length) {
@@ -151,10 +198,10 @@
   }
 
   playBtn.addEventListener('click', function () {
-    if (player.state === 'playing') player.pause();
-    else if (player.state === 'paused') { say(''); applySettings(); player.resume(); }
+    if (player.state === 'paused') { say(''); applySettings(); player.resume(); }
     else start();
   });
+  pauseBtn.addEventListener('click', function () { player.pause(); });
   stopBtn.addEventListener('click', function () { player.stop(); });
   replayBtn.addEventListener('click', start);
 
@@ -172,7 +219,9 @@
 
   function onState(state, info) {
     document.body.dataset.state = state;
-    $('playLabel').textContent = { idle: 'PLAY MY WORDS', playing: 'PAUSE', paused: 'RESUME' }[state];
+    playBtn.textContent = state === 'paused' ? 'RESUME' : 'START';
+    playBtn.disabled = state === 'playing';
+    pauseBtn.disabled = state !== 'playing';
     stopBtn.disabled = state === 'idle';
     now.hidden = state === 'idle';
     if (state === 'idle') bar.style.transform = 'scaleX(' + (info.done ? 1 : 0) + ')';
@@ -192,8 +241,8 @@
 
   /* ---------- start up ---------- */
   box.value = load('sessionStorage', 'freespeak-draft') || box.value;
-  var speed = document.querySelector('input[name=speed][value="' + (load('localStorage', 'freespeak-speed') || '1').replace(/[^\d.]/g, '') + '"]');
-  if (speed) speed.checked = true;
+  $('guess').checked = load('localStorage', 'freespeak-guess') !== '0';
+  setSpeed(Number(load('localStorage', 'freespeak-dial')) || speed);
 
   if (!supported) {
     playBtn.disabled = true;

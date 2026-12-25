@@ -45,7 +45,7 @@ h1 { margin: 0; font-size: 1.25rem; font-weight: 750; letter-spacing: -.01em; }
 .count { margin: 0; color: var(--soft); }
 .count span:first-child { color: var(--cyan); font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-.pad { flex: 1 0 auto; display: flex; min-height: max(12rem, 42vh); min-height: max(12rem, 42dvh); }
+.pad { flex: 1 0 auto; display: flex; min-height: max(12rem, 36vh); min-height: max(12rem, 36dvh); }
 textarea {
   flex: 1;
   width: 100%;
@@ -69,8 +69,8 @@ textarea:focus { outline: none; box-shadow: 0 0 2.2rem -.4rem var(--live); }
 
 button, select { font: inherit; color: inherit; touch-action: manipulation; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.tools, .row { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
-.tools button, .row button, select {
+.tools { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.tools button, .controls button, select {
   min-height: 3rem;
   padding: .5rem 1rem;
   font-weight: 600;
@@ -78,7 +78,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   border: 1px solid var(--line);
   border-radius: .9rem;
 }
-.tools button:active, .row button:active { background: #1C2347; }
+.tools button:active, .controls button:active { background: #1C2347; }
 button:disabled { color: #7D87B3; cursor: default; }
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
 
@@ -86,12 +86,6 @@ button:disabled { color: #7D87B3; cursor: default; }
 .field { margin: 0; padding: 0; border: 0; min-width: 0; }
 .field > label, legend { display: block; margin-bottom: .3rem; padding: 0; color: var(--soft); font-size: .9rem; }
 select { width: 100%; min-width: 0; text-overflow: ellipsis; }
-.speeds { display: grid; grid-template-columns: repeat(3, 1fr); padding: .25rem; background: var(--panel); border: 1px solid var(--line); border-radius: .9rem; }
-.speeds label { position: relative; }
-.speeds input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.speeds span { display: grid; place-items: center; min-height: 2.75rem; border-radius: .7rem; font-weight: 600; color: var(--soft); }
-.speeds input:checked + span { color: #fff; background: #1D3B86; box-shadow: inset 0 0 0 1px var(--blue); }
-.speeds input:focus-visible + span { outline: 3px solid var(--blue); outline-offset: 2px; }
 .online { display: flex; gap: .7rem; align-items: flex-start; font-size: .9rem; color: var(--soft); padding: .4rem 0; }
 .online input { flex: none; width: 1.4rem; height: 1.4rem; margin: 0; accent-color: var(--cyan); }
 .note { margin: 0; font-size: .875rem; color: var(--soft); }
@@ -111,43 +105,51 @@ select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .now b { color: #fff; font-weight: 700; text-decoration: underline 2px var(--live); text-underline-offset: .25em; }
 .bar { height: 4px; margin-bottom: .6rem; border-radius: 4px; background: #1C2347; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--live); transform: scaleX(0); transform-origin: left; transition: transform .2s linear; }
-.play {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .7rem;
-  width: 100%;
+.controls { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.controls .big {
   min-height: 4.25rem;
-  margin-bottom: .6rem;
-  color: var(--on-live);
-  background: var(--live);
   border: 0;
   border-radius: 1.25rem;
-  box-shadow: 0 0 1.8rem -.4rem var(--live);
-  font-size: 1.25rem;
+  color: #090B18;
+  font-size: 1.3rem;
   font-weight: 800;
   letter-spacing: .03em;
-  transition: background-color .25s, box-shadow .25s, transform .1s;
 }
-.play:active { transform: scale(.985); }
-.play svg { width: 1.6rem; height: 1.6rem; fill: currentColor; }
-.i-pause, body[data-state="playing"] .i-play { display: none; }
-body[data-state="playing"] .i-pause { display: inline; }
+.controls .start:enabled { background: var(--cyan); box-shadow: 0 0 1.8rem -.4rem var(--cyan); }
+.controls .stop:enabled { background: var(--magenta); box-shadow: 0 0 1.8rem -.4rem var(--magenta); }
+.controls .big:enabled:active { transform: scale(.98); }
+.controls .big:disabled { color: #7D87B3; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+
+.speed { display: flex; align-items: center; justify-content: center; gap: 1.25rem; }
+.speed button {
+  width: 3.5rem;
+  height: 3.5rem;
+  padding: 0;
+  font-size: 1.75rem;
+  line-height: 1;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+.speed button:active { background: #1C2347; }
+.dial { position: relative; width: 8.5rem; height: 8.5rem; border-radius: 50%; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.dial svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.dial circle { fill: none; stroke-width: 9; stroke-linecap: round; }
+.dial .track { stroke: #242C57; }
+.dial .fill { stroke: var(--blue); }
+.dial .knob { fill: #fff; stroke: var(--blue); stroke-width: 4; }
+.reading { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; text-align: center; pointer-events: none; }
+.reading b { font-size: 1.6rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.reading span { color: var(--soft); font-size: .9rem; }
 
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .nojs { padding: 1rem; text-align: center; }
 
-@media (min-width: 40rem) {
-  .settings { grid-template-columns: 1fr 1fr; }
-  .online, .note { grid-column: 1 / -1; }
-}
 /* Keyboard open or phone sideways: give the space to typing. */
 @media (max-height: 30rem) {
   .dock { padding-top: .4rem; padding-bottom: .4rem; display: grid; grid-template-columns: 1fr auto; gap: 0 .6rem; }
   .dock > .now, .dock > .status, .dock > .bar { grid-column: 1 / -1; }
-  .play { min-height: 3.25rem; margin: 0; font-size: 1.05rem; }
-  .row button { padding: .5rem .7rem; }
-  .row { gap: .4rem; }
+  .controls { grid-column: 1 / -1; grid-template-columns: repeat(4, 1fr); gap: .4rem; }
+  .controls button, .controls .big { min-height: 3.1rem; padding: .3rem; font-size: 1rem; letter-spacing: 0; }
 }
-@media (max-height: 30rem) and (max-width: 24rem) { .play svg { display: none; } .play { font-size: .95rem; letter-spacing: 0; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

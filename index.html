@@ -10,7 +10,7 @@
 <meta name="description" content="Type whatever comes to mind, then hear your exact words read aloud. Free, no sign-up.">
 <title>FreeSpeak: type it, hear it</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090B18'/%3E%3Cpath d='M11 8v16l13-8z' fill='%2300F0FF'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body data-state="idle">
 <main class="app">
@@ -26,6 +26,19 @@
       data-gramm="false" data-gramm_editor="false" data-lt-active="false" translate="no"></textarea>
   </div>
 
+  <div class="speed">
+    <button type="button" id="slower" aria-label="Slower">&minus;</button>
+    <div id="dial" class="dial" role="slider" tabindex="0" aria-label="Voice speed">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="track" cx="60" cy="60" r="48" pathLength="360" stroke-dasharray="270 90" transform="rotate(135 60 60)"/>
+        <circle class="fill" id="dialFill" cx="60" cy="60" r="48" pathLength="360" stroke-dasharray="0 360" transform="rotate(135 60 60)"/>
+        <g id="dialKnob"><circle class="knob" cx="108" cy="60" r="9"/></g>
+      </svg>
+      <p class="reading"><b id="dialValue"></b><span>speed</span></p>
+    </div>
+    <button type="button" id="faster" aria-label="Faster">+</button>
+  </div>
+
   <div class="tools">
     <button type="button" id="copy" disabled>Copy text</button>
     <button type="button" id="clear" disabled>Clear</button>
@@ -36,14 +49,10 @@
       <label for="voice">Voice</label>
       <select id="voice" disabled><option>Loading voices…</option></select>
     </div>
-    <fieldset class="field">
-      <legend>Speed</legend>
-      <div class="speeds">
-        <label><input type="radio" name="speed" value="0.7"><span>Slow</span></label>
-        <label><input type="radio" name="speed" value="1" checked><span>Natural</span></label>
-        <label><input type="radio" name="speed" value="1.4"><span>Fast</span></label>
-      </div>
-    </fieldset>
+    <label class="online">
+      <input type="checkbox" id="guess" checked>
+      <span>Guess my sentences. The voice pauses where a sentence seems to end. Your words don't change.</span>
+    </label>
     <label class="online" id="onlineRow" hidden>
       <input type="checkbox" id="online">
       <span>Show online voices too. These send your words to the company that makes your browser.</span>
@@ -55,18 +64,16 @@
     <p class="now" id="now" aria-hidden="true" hidden></p>
     <p class="status" id="status" role="status"></p>
     <div class="bar" aria-hidden="true"><i id="bar"></i></div>
-    <button type="button" id="play" class="play">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4v16l13-8z"/><path class="i-pause" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
-      <span id="playLabel">PLAY MY WORDS</span>
-    </button>
-    <div class="row">
-      <button type="button" id="stop" disabled>Stop</button>
+    <div class="controls">
+      <button type="button" id="play" class="big start">START</button>
+      <button type="button" id="stop" class="big stop" disabled>STOP</button>
       <button type="button" id="replay" disabled>Replay</button>
+      <button type="button" id="pause" disabled>Pause</button>
     </div>
   </div>
 </main>
 <noscript><p class="nojs">FreeSpeak needs JavaScript turned on to read your words aloud.</p></noscript>
-<script src="speech.js"></script>
-<script src="app.js"></script>
+<script src="speech.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

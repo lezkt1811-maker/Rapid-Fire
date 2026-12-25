@@ -1,13 +1,8 @@
-/* FreeSpeak playback engine.
+/* FreeSpeak playback.
  *
- * Reads a string aloud with the browser's own speech engine, one short piece
- * at a time. The pieces are plain slices of the original string: joined back
- * together they always equal it exactly. Nothing is corrected or rewritten.
- *
- * Pause does not use speechSynthesis.pause(), because Android browsers treat
- * it as "stop" and cannot resume. Pausing here remembers the position and
- * cancels; resuming speaks again from the start of that word (or, for voices
- * that do not report word positions, from the start of the current piece).
+ * The text is cut into pieces that are plain slices of the original: joined
+ * together they always equal it exactly. A background worker turns each piece
+ * into sound on this device, ahead of time, and the player plays them in order.
  */
 (function (root) {
   'use strict';
@@ -113,149 +108,201 @@
     return out;
   }
 
-  function split(text, max) {
-    var out = [], pos = 0;
+  // Where each full stop, question mark or exclamation mark ends a sentence.
+  function sentenceEnds(text) {
+    var out = [], m, re = /(\S+)\s+(?=\S)/g;
+    while ((m = re.exec(text))) {
+      if (/[.!?…]["'”’)\]]*$/.test(m[1]) && !/^["'“‘(]*(mr|mrs|ms|dr|st|vs|jr|sr|[a-z])\.$/i.test(m[1])) out.push(re.lastIndex);
+    }
+    return out;
+  }
+
+  var FIRST = 90, REST = 170;
+
+  // Cut the text into the pieces that will be spoken. Joined together they are the text.
+  function plan(text, guess) {
+    var stops = sentenceEnds(text);
+    if (guess) stops = stops.concat(guessBreaks(text));
+    stops.sort(function (a, b) { return a - b; });
+    var out = [], pos = 0, s = 0;
     while (pos < text.length) {
-      var end = chunkEnd(text, pos, max);
-      out.push(text.slice(pos, end));
+      // A short first piece gets the voice going sooner.
+      var end = chunkEnd(text, pos, out.length ? REST : FIRST), stop = end === text.length;
+      while (s < stops.length && stops[s] <= pos) s++;
+      if (s < stops.length && stops[s] <= end) { end = stops[s]; stop = true; }
+      var raw = text.slice(pos, end);
+      out.push({ start: pos, end: end, say: spoken(raw, stop), tail: stop ? 0.28 : 0.04 });
       pos = end;
     }
     return out;
   }
 
-  // Slower speech gets shorter pieces, so no piece runs long enough to be cut off.
-  // Voices on the device have no such limit, so theirs stay long enough to flow well.
-  function maxFor(rate, online) { return Math.max(online ? 40 : 100, Math.round(170 * Math.min(1.3, rate))); }
+  // What the voice engine is handed. The words are untouched; a piece with no
+  // punctuation gets a closing mark so her tone falls, or rises for a question.
+  function spoken(raw, stop) {
+    var t = raw.replace(/\s+/g, ' ').trim();
+    if (!/[\p{L}\p{N}]/u.test(t)) return ''; // nothing but symbols or emoji
+    if (/[.!?…,;:]["'”’)\]]*$/.test(t)) return t;
+    if (!stop) return t + ',';
+    var w = t.toLowerCase().replace(/[‘’]/g, "'").split(' ');
+    while (w.length > 2 && /^(and|but|so|ok|okay|then|well|now)$/.test(w[0])) w.shift();
+    var asks = ASK.has(w[0]) && AUX.has(w[1]) || /^(is|are|do|does|did|can|could|will|would|should|have|has|am)$/.test(w[0]) && (SUBJECT.has(w[1]) || MAYBE.has(w[1]));
+    return t + (asks ? '?' : '.');
+  }
 
-  function Player(synth, Utterance, on) {
-    var state = 'idle', text = '', pos = 0, base = 0, end = 0;
-    var voice = null, rate = 1, guess = true, breaks = [];
-    var run = 0;          // bumped on every cancel, so late events are ignored
-    var utter = null;     // kept referenced: Chrome can drop it otherwise
-    var lastCancel = 0, tries = 0, startTimer = 0, watch = 0, goTimer = 0, sounded = false;
+  /* ---------- the voice ---------- */
+  function Voice(on) {
+    var worker = null, ready = false, busy = null, wants = [], made = new Map(), waiting = new Map(), n = 0;
 
-    function set(s, info) { state = s; on.state(s, info || {}); }
-    function size() { return maxFor(rate, voice && voice.localService === false); }
-    // End of the piece starting at `from`: the next guessed sentence end, if it comes first.
-    function pieceEnd(from) {
-      var stop = chunkEnd(text, from, size());
-      for (var i = 0; guess && i < breaks.length && breaks[i] < stop; i++) if (breaks[i] > from) return breaks[i];
-      return stop;
-    }
-    function progress(word) { on.progress({ text: text, pos: pos, base: base, end: end, word: word }); }
-
-    function silence() {
-      run++;
-      clearTimeout(startTimer); clearTimeout(goTimer); clearInterval(watch);
-      if (synth.speaking || synth.pending) { synth.cancel(); lastCancel = Date.now(); }
-      utter = null;
-    }
-
-    // Some browsers drop speech requested in the instant after a cancel.
-    function go() {
-      var wait = 120 - (Date.now() - lastCancel);
-      clearTimeout(goTimer);
-      if (wait > 0) goTimer = setTimeout(speak, wait); else speak();
-    }
-
-    function finish() { silence(); pos = 0; set('idle', { done: true }); }
-
-    function fail(code) {
-      silence();
-      set('paused', { error: code });
-    }
-
-    function speak() {
-      if (state !== 'playing') return;
-      // Whitespace-only pieces have nothing to say.
-      while (pos < text.length && !text.slice(pos, pieceEnd(pos)).trim()) {
-        pos = pieceEnd(pos);
-      }
-      if (pos >= text.length) return finish();
-
-      base = pos;
-      end = pieceEnd(pos);
-      var id = ++run, started = false, quiet = 0;
-      var u = utter = new Utterance(text.slice(base, end));
-      if (voice) { u.voice = voice; u.lang = voice.lang.replace('_', '-'); }
-      u.rate = rate;
-
-      function live() { return id === run && state === 'playing'; }
-      function begin() { started = sounded = true; tries = 0; clearTimeout(startTimer); }
-
-      function next() {
-        clearInterval(watch); clearTimeout(startTimer);
-        tries = 0; pos = end; run++;
-        progress(false);
-        // A short breath between guessed sentences.
-        if (guess && breaks.indexOf(pos) >= 0) goTimer = setTimeout(speak, 180 / rate); else speak();
-      }
-      function retry(code, delay) {
-        silence();
-        if (tries++ < 2) goTimer = setTimeout(speak, delay); else { tries = 0; fail(code); }
-      }
-
-      u.onstart = function () { if (live()) { begin(); progress(false); } };
-      u.onboundary = function (e) {
-        if (!live()) return;
-        if (!started) begin();
-        var i = base + e.charIndex;
-        if (!(i >= pos && i < end)) return;
-        while (i > base && /\S/.test(text[i - 1])) i--;
-        pos = Math.max(pos, i);
-        progress(e.name !== 'sentence');
+    function key(p) { return p.tail + '|' + p.say; }
+    function begin() {
+      if (worker) return;
+      worker = new Worker('voice-worker.js?v=4', { type: 'module' });
+      worker.onmessage = function (e) {
+        var d = e.data;
+        if (d.type === 'progress') return on.progress(d.part);
+        if (d.type === 'ready') { ready = true; on.ready(); return pump(); }
+        if (d.type === 'made') {
+          if (busy && busy.id === d.id) {
+            var k = busy.key; busy = null;
+            var item = { url: URL.createObjectURL(new Blob([d.buffer], { type: 'audio/wav' })), seconds: d.seconds };
+            made.set(k, item);
+            on.made && on.made(d);
+            settle(k, null, item);
+            trim();
+          }
+          return pump();
+        }
+        fail(d.message, d.id);
       };
-      u.onend = function () { if (live()) next(); };
-      u.onerror = function (e) {
-        if (!live()) return;
-        var code = e.error || 'unknown';
-        // Symbols or emoji only: some engines report an error instead of silence.
-        if (!/[\p{L}\p{N}]/u.test(u.text) && /^(synthesis-failed|unknown|invalid-argument)$/.test(code)) return next();
-        if (/^(canceled|interrupted)$/.test(code) && started) return fail('interrupted');
-        if (/^(not-allowed|network|language-unavailable|voice-unavailable)$/.test(code)) return fail(code);
-        retry(code, 300);
-      };
-
-      synth.resume();
-      synth.speak(u);
-
-      // The engine never began.
-      startTimer = setTimeout(function () { if (live() && !started) retry('no-start', 200); }, 7000);
-
-      // The engine went quiet without telling us it finished: pick up from the last known word.
-      watch = setInterval(function () {
-        if (!live() || !started) return;
-        quiet = (synth.speaking || synth.pending) ? 0 : quiet + 1;
-        if (quiet < 4) return;
-        if (root.document && document.hidden) return;
-        silence();
-        // Repeating part of a sentence is better than skipping any of it.
-        if (speak.lostAt === base) { speak.lostAt = -1; pos = end; } else speak.lostAt = base;
-        speak();
-      }, 500);
+      worker.onerror = function (e) { e.preventDefault && e.preventDefault(); fail(e.message || 'worker'); };
+      worker.postMessage({ type: 'load' });
     }
-
+    function settle(k, err, item) {
+      var list = waiting.get(k) || []; waiting.delete(k);
+      list.forEach(function (f) { f(err, item); });
+    }
+    function fail(msg, id) {
+      if (ready && id !== undefined) { // one piece failed
+        if (busy && busy.id === id) { var k = busy.key; busy = null; settle(k, 'piece'); }
+        return pump();
+      }
+      if (worker) worker.terminate();
+      worker = null; ready = false; busy = null; wants = [];
+      on.failed(msg);
+      Array.from(waiting.keys()).forEach(function (k) { settle(k, 'load'); });
+    }
+    function pump() {
+      if (!ready || busy) return;
+      while (wants.length) {
+        var p = wants.shift();
+        if (!p.say || made.has(key(p))) continue;
+        busy = { id: ++n, key: key(p) };
+        worker.postMessage({ type: 'make', id: n, text: p.say, tail: p.tail });
+        return;
+      }
+    }
+    // Forget the oldest audio so a long session doesn't fill the phone's memory.
+    function trim() {
+      var it = made.keys();
+      while (made.size > 500) { var k = it.next().value; URL.revokeObjectURL(made.get(k).url); made.delete(k); }
+    }
     return {
-      get state() { return state; },
-      get sounded() { return sounded; },
-      play: function (t) {
-        silence();
-        text = t; breaks = guessBreaks(t); pos = 0; base = 0; end = 0; tries = 0; speak.lostAt = -1;
-        set('playing');
-        progress(false);
-        go();
+      get ready() { return ready; },
+      get started() { return !!worker; },
+      begin: begin,
+      // Make these next, in this order. Replaces any earlier list.
+      want: function (list) { wants = list.slice(); pump(); },
+      get: function (p, cb) {
+        var k = key(p), hit = made.get(k);
+        if (hit) { made.delete(k); made.set(k, hit); return cb(null, hit); }
+        waiting.set(k, (waiting.get(k) || []).concat(cb));
+        begin(); pump();
       },
-      pause: function () { if (state === 'playing') { silence(); set('paused'); } },
-      resume: function () { if (state === 'paused') { tries = 0; set('playing'); go(); } },
-      stop: function () { silence(); pos = base = end = 0; if (state !== 'idle') set('idle', { stopped: true }); },
-      // Applies straight away, carrying on from the current word.
-      setup: function (v, r, g) {
-        if (v === voice && r === rate && g === guess) return;
-        voice = v; rate = r; guess = g;
-        if (state === 'playing') { silence(); go(); }
-      }
+      has: function (p) { return !p.say || made.has(key(p)); }
     };
   }
 
-  root.FreeSpeak = { Player: Player, split: split, guessBreaks: guessBreaks, chunkEnd: chunkEnd, maxFor: maxFor };
+  // A moment of silence, played on the first tap so the browser allows sound afterwards.
+  var HUSH = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQIAAAAAAA==';
+
+  function Player(voice, on) {
+    var audio = new Audio(), state = 'idle', text = '', pieces = [], i = 0, run = 0, rate = 1, loaded = -1, unlocked = false, tick = 0;
+    audio.preservesPitch = audio.webkitPreservesPitch = true;
+
+    function set(s, info) {
+      state = s; on.state(s, info || {});
+      clearInterval(tick);
+      if (s === 'playing') tick = setInterval(where, 120);
+    }
+    function pace() { audio.defaultPlaybackRate = audio.playbackRate = rate; }
+    function where() {
+      var p = pieces[i];
+      if (!p) return;
+      var pos = p.start, on_ = loaded === i && audio.duration > 0;
+      if (on_) {
+        var speech = Math.max(0.1, audio.duration - p.tail);
+        pos = p.start + Math.floor(Math.min(0.999, audio.currentTime / speech) * (p.end - p.start));
+        while (pos > p.start && /\S/.test(text[pos - 1])) pos--;
+      }
+      on.progress({ text: text, pos: pos, end: p.end, word: on_ });
+    }
+    function sound() {
+      pace();
+      var id = run, r = audio.play();
+      if (r) r.catch(function (e) {
+        if (id !== run || state !== 'playing' || e.name === 'AbortError') return;
+        set('paused', { error: e.name === 'NotAllowedError' ? 'blocked' : 'sound' });
+      });
+    }
+    function step() {
+      while (i < pieces.length && !pieces[i].say) i++;
+      if (i >= pieces.length) { i = 0; loaded = -1; run++; return set('idle', { done: true }); }
+      var id = ++run, at = i;
+      loaded = -1;
+      voice.want(pieces.slice(i));
+      where();
+      if (!voice.has(pieces[i])) on.waiting(true);
+      voice.get(pieces[i], function (err, item) {
+        if (id !== run) return;
+        on.waiting(false);
+        if (err === 'load') { set('idle', {}); return on.failed(); }
+        if (err) return set('paused', { error: 'piece' });
+        audio.src = item.url; loaded = at;
+        if (state === 'playing') sound();
+      });
+    }
+    audio.addEventListener('ended', function () { if (state === 'playing' && loaded === i) { i++; step(); } });
+    // A phone call or another app stopped the sound.
+    audio.addEventListener('pause', function () {
+      if (state === 'playing' && loaded === i && !audio.ended && audio.currentTime < audio.duration - 0.05) set('paused', { error: 'interrupted' });
+    });
+
+    return {
+      get state() { return state; },
+      get audio() { return audio; },
+      play: function (t, guess) {
+        if (!unlocked) { unlocked = true; audio.src = HUSH; var r = audio.play(); if (r) r.catch(function () {}); }
+        else audio.pause();
+        run++; loaded = -1;
+        text = t; pieces = plan(t, guess); i = 0;
+        set('playing');
+        step();
+      },
+      pause: function () { if (state === 'playing') { set('paused'); audio.pause(); } },
+      resume: function () {
+        if (state !== 'paused') return;
+        set('playing');
+        if (loaded === i) sound(); else step();
+      },
+      stop: function () {
+        run++; loaded = -1; i = 0;
+        if (state !== 'idle') set('idle', { stopped: true });
+        audio.pause(); on.waiting(false);
+      },
+      speed: function (r) { rate = r; pace(); }
+    };
+  }
+
+  root.FreeSpeak = { Player: Player, Voice: Voice, plan: plan, guessBreaks: guessBreaks, chunkEnd: chunkEnd };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2,11 +2,10 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var box = $('text'), playBtn = $('play'), stopBtn = $('stop'), pauseBtn = $('pause'), replayBtn = $('replay');
-  var copyBtn = $('copy'), clearBtn = $('clear'), voiceSel = $('voice'), onlineBox = $('online');
+  var copyBtn = $('copy'), clearBtn = $('clear');
   var status = $('status'), now = $('now'), bar = $('bar');
-  var synth = window.speechSynthesis;
-  var supported = !!(synth && window.SpeechSynthesisUtterance);
-  var player = null, voices = [], waiting = false, searching = supported, played = false, cleared = null, lock = null;
+  var played = false, cleared = null, lock = null, wanted = false;
+  var supported = !!(window.Worker && window.WebAssembly && window.Audio);
 
   // Storage can be blocked; the site works without it.
   function load(store, key) { try { return window[store].getItem(key); } catch (e) { return null; } }
@@ -15,13 +14,9 @@
   function say(msg, bad) { status.textContent = msg || ''; status.classList.toggle('bad', !!bad); }
 
   var ERRORS = {
-    'interrupted': 'Something else on your phone took over the sound. Press RESUME to carry on.',
-    'not-allowed': 'Your browser blocked the sound. Press RESUME to allow it.',
-    'network': 'This voice needs the internet. Choose another voice, then press RESUME.',
-    'language-unavailable': 'This voice isn\'t installed. Choose another voice, then press RESUME.',
-    'voice-unavailable': 'This voice isn\'t installed. Choose another voice, then press RESUME.'
+    interrupted: 'Something else on your phone took over the sound. Press RESUME to carry on.',
+    blocked: 'Your browser blocked the sound. Press RESUME to allow it.'
   };
-  var NO_VOICES = 'No American woman\'s voice found on this device, so I can\'t read aloud yet. On Android, open Settings, search for "text-to-speech", install English (United States), then reload this page. You can still type and copy.';
 
   /* ---------- typing ---------- */
   var queued = false, saveTimer = 0;
@@ -33,13 +28,15 @@
     copyBtn.disabled = !box.value;
     clearBtn.disabled = !box.value && cleared === null;
     clearBtn.textContent = cleared !== null ? 'Undo clear' : 'Clear';
-    replayBtn.disabled = !(played && n && voices.length);
+    replayBtn.disabled = !(played && n);
   }
   function keep() { save('sessionStorage', 'freespeak-draft', box.value); }
   box.addEventListener('input', function () {
     cleared = null;
     if (!queued) { queued = true; requestAnimationFrame(refresh); }
     clearTimeout(saveTimer); saveTimer = setTimeout(keep, 400);
+    voice.begin();
+    clearTimeout(aheadTimer); aheadTimer = setTimeout(ahead, 350);
   });
 
   copyBtn.addEventListener('click', function () {
@@ -59,85 +56,63 @@
   clearBtn.addEventListener('click', function () {
     if (cleared !== null) { box.value = cleared; cleared = null; say(''); }
     else {
-      waiting = false;
-      if (player) player.stop();
+      player.stop();
       cleared = box.value; box.value = ''; say('Cleared.');
     }
-    keep(); refresh(); box.focus();
+    keep(); refresh(); ahead(); box.focus();
   });
 
-  /* ---------- voices ---------- */
-  function key(v) { return v.voiceURI + '|' + v.lang; }
-  function lang(v) { return v.lang.replace('_', '-'); }
-  function isAmerican(v) { return /^(en|eng)-(US|USA)\b/i.test(lang(v)); }
-
-  // Browsers don't say whether a voice is a woman's, so go by the names that
-  // Apple, Microsoft and Google give theirs. Best sounding first.
-  var WOMEN = ['ava', 'zoe', 'allison', 'samantha', 'joelle', 'noelle', 'nicky', 'susan', 'aria', 'jenny', 'emma', 'michelle', 'nancy', 'google us english', 'zira', 'victoria', 'kathy', 'female', 'woman'];
-  var OTHERS = /\b(male|man|alex|fred|tom|evan|nathan|aaron|ralph|junior|bruce|lee|david|mark|guy|andrew|brian|christopher|eric|roger|steffan|ana|albert|bad news|good news|bahh|bells|boing|bubbles|cellos|deranged|hysterical|jester|organ|superstar|trinoids|whisper|wobble|zarvox|agnes|princess|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
-  function womanRank(v) {
-    var n = v.name.toLowerCase();
-    for (var i = 0; i < WOMEN.length; i++) if (new RegExp('\\b' + WOMEN[i] + '\\b').test(n)) return i;
-    return -1;
+  /* ---------- the voice ---------- */
+  var aheadTimer = 0, tailTimer = 0;
+  // Make the audio while the person is still typing, so START answers at once.
+  function ahead() {
+    clearTimeout(tailTimer);
+    if (!supported || player.state !== 'idle') return;
+    var list = FreeSpeak.plan(box.value, $('guess').checked);
+    // The last piece is still being typed: wait for a pause before making it.
+    voice.want(list.slice(0, -1));
+    tailTimer = setTimeout(function () { if (player.state === 'idle') voice.want(list); }, 900);
   }
-  function score(v) {
-    var r = womanRank(v);
-    return (r < 0 ? 50 : r) - (/natural|neural|premium|enhanced|siri/i.test(v.name + v.voiceURI) ? 100 : 0) - (v.default ? .5 : 0);
+  function loadingText(part) {
+    var pct = part === undefined ? '' : ' ' + Math.min(99, Math.floor(part * 100)) + '%';
+    say('Downloading the voice' + pct + '. This happens once, about 95 MB.' + (wanted ? ' I\'ll start reading when it\'s ready.' : ' Keep typing.'));
   }
-  // American women's voices only. If none is marked as one, use American voices of unknown
-  // type (Android lists just "English United States"), leaving out known men and novelties.
-  function pick(list) {
-    var us = list.filter(isAmerican);
-    var women = us.filter(function (v) { return womanRank(v) >= 0 && !OTHERS.test(v.name); });
-    if (!women.length) women = us.filter(function (v) { return !OTHERS.test(v.name); });
-    return women.sort(function (a, b) { return score(a) - score(b) || a.name.localeCompare(b.name); });
-  }
-
-  function chosen() {
-    return voices.filter(function (v) { return key(v) === voiceSel.value; })[0] || null;
-  }
-  function applySettings() { if (player && chosen()) player.setup(chosen(), speed / 100, $('guess').checked); }
-
-  function fillVoices() {
-    var all = synth.getVoices() || [];
-    var online = pick(all.filter(function (v) { return v.localService === false; }));
-    $('onlineRow').hidden = !online.length;
-    voices = pick(all.filter(function (v) { return onlineBox.checked || v.localService !== false; }));
-    if (!voices.length) {
-      voiceSel.disabled = true;
-      $('voiceRow').hidden = false;
-      voiceSel.replaceChildren(new Option(searching && !all.length ? 'Loading voices…' : 'No voices found'));
-      if (online.length) say('The only American woman\'s voices here are online ones. To use one, tick "Show online voices too".', true);
-      refresh();
-      return;
+  var debug = /[?&]debug\b/.test(location.search), log = [];
+  var firstTime = load('localStorage', 'freespeak-voice-ready') !== '1';
+  var voice = FreeSpeak.Voice({
+    progress: function (part) { if (firstTime) loadingText(part); },
+    ready: function () {
+      if (firstTime) say(wanted ? '' : 'The voice is ready.');
+      firstTime = false;
+      save('localStorage', 'freespeak-voice-ready', '1');
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+    },
+    failed: function (msg) {
+      if (debug) log.push(msg);
+      say('The voice couldn\'t load. Check your internet connection, then press START to try again.', true);
+    },
+    made: function (d) {
+      if (!debug) return;
+      log.push(d.seconds.toFixed(1) + 's of speech made in ' + d.took.toFixed(1) + 's');
+      document.querySelector('.note').textContent = 'cores ' + (window.crossOriginIsolated ? 'many' : 'one') + ' | ' + log.slice(-12).join(' | ');
     }
-
-    var seen = {}, options = [];
-    voices.forEach(function (v) {
-      if (seen[key(v)]) return;
-      seen[key(v)] = true;
-      options.push(new Option(v.name + (v.localService === false ? ' (online)' : ''), key(v)));
-    });
-    var want = voiceSel.disabled ? load('localStorage', 'freespeak-voice') : voiceSel.value;
-    voiceSel.replaceChildren.apply(voiceSel, options);
-    $('voiceRow').hidden = options.length < 2; // nothing to choose
-    voiceSel.value = want && seen[want] ? want : key(voices[0]);
-    voiceSel.disabled = false;
-    searching = false;
-    if (status.textContent === NO_VOICES || /online ones/.test(status.textContent)) say('');
-    applySettings();
-    refresh();
-    if (waiting) { waiting = false; start(); }
-  }
-
-  voiceSel.addEventListener('change', function () {
-    save('localStorage', 'freespeak-voice', voiceSel.value);
-    applySettings();
+  });
+  var waitTimer = 0;
+  var player = FreeSpeak.Player(voice, {
+    state: onState,
+    progress: onProgress,
+    failed: function () {},
+    waiting: function (on) {
+      wanted = on;
+      clearTimeout(waitTimer);
+      if (!on) { if (!status.classList.contains('bad')) say(''); return; }
+      waitTimer = setTimeout(function () { if (!firstTime) say('Getting her voice ready…'); }, 400);
+    }
   });
 
   /* ---------- speed dial ---------- */
   // Percent of the voice's normal speed. The dial sweeps 270 degrees, open at the bottom.
-  var MIN = 30, MAX = 150, STEP = 5, speed = 70, dial = $('dial'), settle = 0;
+  var MIN = 50, MAX = 150, STEP = 5, speed = 100, dial = $('dial');
   function setSpeed(v) {
     speed = Math.max(MIN, Math.min(MAX, Math.round(v / STEP) * STEP));
     var turn = (speed - MIN) / (MAX - MIN) * 270;
@@ -153,9 +128,8 @@
   }
   function changeSpeed(v) {
     setSpeed(v);
-    save('localStorage', 'freespeak-dial', speed);
-    // Wait until the dial settles, so the voice doesn't stutter while it turns.
-    clearTimeout(settle); settle = setTimeout(applySettings, 300);
+    save('localStorage', 'freespeak-pace', speed);
+    player.speed(speed / 100); // heard straight away
   }
   function turnTo(e, first) {
     var r = dial.getBoundingClientRect();
@@ -184,32 +158,20 @@
   });
   $('slower').addEventListener('click', function () { changeSpeed(speed - STEP); });
   $('faster').addEventListener('click', function () { changeSpeed(speed + STEP); });
-  $('guess').addEventListener('change', function () { save('localStorage', 'freespeak-guess', this.checked ? '1' : '0'); applySettings(); });
-  onlineBox.addEventListener('change', function () {
-    if (player) player.stop();
-    fillVoices();
-  });
+  $('guess').addEventListener('change', function () { save('localStorage', 'freespeak-guess', this.checked ? '1' : '0'); ahead(); });
 
   /* ---------- playback ---------- */
   function start() {
     if (!box.value.trim()) { say('Type something first, then press START.'); box.focus(); return; }
-    if (!voices.length) {
-      fillVoices();
-      if (!voices.length) {
-        if (searching) { waiting = true; say('Loading voices. I\'ll start as soon as they\'re ready.'); }
-        else if ($('onlineRow').hidden) say(NO_VOICES, true);
-        return;
-      }
-    }
     played = true;
     say('');
-    applySettings();
-    player.play(box.value); // exactly as typed
+    if (firstTime) loadingText();
+    player.play(box.value, $('guess').checked); // exactly as typed
     refresh();
   }
 
   playBtn.addEventListener('click', function () {
-    if (player.state === 'paused') { say(''); applySettings(); player.resume(); }
+    if (player.state === 'paused') { say(''); player.resume(); }
     else start();
   });
   pauseBtn.addEventListener('click', function () { player.pause(); });
@@ -237,8 +199,9 @@
     now.hidden = state === 'idle';
     if (state === 'idle') bar.style.transform = 'scaleX(' + (info.done ? 1 : 0) + ')';
     if (info.done) say('Finished.');
-    if (info.error) say(ERRORS[info.error] || 'The voice stopped responding. Press RESUME to try again, or choose another voice.', true);
+    if (info.error) say(ERRORS[info.error] || 'That part didn\'t come through. Press RESUME to try again.', true);
     wake(state === 'playing');
+    if (state === 'idle' && !info.done) wanted = false;
   }
 
   function onProgress(p) {
@@ -253,33 +216,37 @@
   /* ---------- start up ---------- */
   box.value = load('sessionStorage', 'freespeak-draft') || box.value;
   $('guess').checked = load('localStorage', 'freespeak-guess') !== '0';
-  setSpeed(Number(load('localStorage', 'freespeak-dial')) || speed);
+  setSpeed(Number(load('localStorage', 'freespeak-pace')) || speed);
+  player.speed(speed / 100);
 
+  // A small helper unlocks all the processor cores for the voice. It takes effect
+  // after one reload, done only on a first visit and only before any typing.
+  var reloading = false;
+  function getGoing() {
+    if (reloading) return;
+    // Later visits load the saved voice right away. A first visit waits for a tap
+    // on the typing area, so nobody downloads 95 MB just by looking.
+    if (!firstTime) { voice.begin(); ahead(); }
+  }
   if (!supported) {
     playBtn.disabled = true;
-    voiceSel.replaceChildren(new Option('Not available'));
-    say('This browser can\'t read text aloud. Try opening this page in Chrome, Edge or Safari. You can still type and copy.', true);
+    say('This browser can\'t run the voice. Try the latest Chrome, Edge or Safari. You can still type and copy.', true);
   } else {
-    player = FreeSpeak.Player(synth, window.SpeechSynthesisUtterance, { state: onState, progress: onProgress });
-    synth.cancel(); // silence anything left over from a previous visit
-    if (synth.addEventListener) synth.addEventListener('voiceschanged', fillVoices);
-    else synth.onvoiceschanged = fillVoices;
-    fillVoices();
-    // Not every browser announces its voices, so also look for them.
-    var looks = 0, poll = setInterval(function () {
-      if (voices.length) return clearInterval(poll);
-      if (++looks === 20) {
-        clearInterval(poll);
-        searching = waiting = false;
-        fillVoices();
-        if (!voices.length && $('onlineRow').hidden) say(NO_VOICES, true);
-      } else if ((synth.getVoices() || []).length) fillVoices();
-    }, 250);
-    window.addEventListener('pagehide', function () { keep(); player.stop(); });
-    document.addEventListener('visibilitychange', function () {
-      if (document.hidden) keep();
-      else if (player.state === 'playing') { lock = null; wake(true); } // the browser drops the lock when hidden
-    });
+    box.addEventListener('focus', function () { if (!reloading) voice.begin(); });
+    if (!window.crossOriginIsolated && navigator.serviceWorker && window.isSecureContext && !load('sessionStorage', 'freespeak-cores')) {
+      navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).then(function () {
+        if (voice.started || document.activeElement === box) return;
+        save('sessionStorage', 'freespeak-cores', '1');
+        if (load('sessionStorage', 'freespeak-cores') !== '1') return getGoing();
+        reloading = true; keep(); location.reload();
+      }).catch(getGoing);
+      setTimeout(getGoing, 3000);
+    } else getGoing();
   }
+  window.addEventListener('pagehide', function () { keep(); player.stop(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) keep();
+    else if (player.state === 'playing') { lock = null; wake(true); } // the browser drops the lock when hidden
+  });
   refresh();
 })();

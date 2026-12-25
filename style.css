@@ -67,10 +67,10 @@ textarea {
 textarea::placeholder { color: #8F9AC6; opacity: 1; }
 textarea:focus { outline: none; box-shadow: 0 0 2.2rem -.4rem var(--live); }
 
-button, select { font: inherit; color: inherit; touch-action: manipulation; }
+button { font: inherit; color: inherit; touch-action: manipulation; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .tools { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
-.tools button, .controls button, select {
+.tools button, .controls button {
   min-height: 3rem;
   padding: .5rem 1rem;
   font-weight: 600;
@@ -83,16 +83,8 @@ button:disabled { color: #7D87B3; cursor: default; }
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
 
 .settings { display: grid; gap: .75rem; }
-.field { margin: 0; padding: 0; border: 0; min-width: 0; }
-.field > label, legend { display: block; margin-bottom: .3rem; padding: 0; color: var(--soft); font-size: .9rem; }
-select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .online { display: flex; gap: .7rem; align-items: flex-start; font-size: .9rem; color: var(--soft); padding: .4rem 0; }
 .online input { flex: none; width: 1.4rem; height: 1.4rem; margin: 0; accent-color: var(--cyan); }
-.help { padding: 0 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: .9rem; }
-.help summary { padding: .8rem 0; font-weight: 600; cursor: pointer; }
-.help p { margin: 0 0 .5rem; }
-.help ol { margin: 0 0 1rem; padding-left: 1.3rem; }
-.help li { margin-bottom: .35rem; }
 .note { margin: 0; font-size: .875rem; color: var(--soft); }
 
 .dock {

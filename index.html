@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<!-- This policy stops the page from sending anything anywhere. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<!-- The page itself cannot contact any server. Only voice-worker.js can, to download the voice. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src blob: data:; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#090B18">
 <meta name="description" content="Type whatever comes to mind, then hear your exact words read aloud. Free, no sign-up.">
 <title>FreeSpeak: type it, hear it</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090B18'/%3E%3Cpath d='M11 8v16l13-8z' fill='%2300F0FF'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body data-state="idle">
 <main class="app">
@@ -45,31 +45,11 @@
   </div>
 
   <section class="settings" aria-label="Voice settings">
-    <div class="field" id="voiceRow">
-      <label for="voice">Voice</label>
-      <select id="voice" disabled><option>Loading voices…</option></select>
-    </div>
     <label class="online">
       <input type="checkbox" id="guess" checked>
       <span>Guess my sentences. The voice pauses where a sentence seems to end. Your words don't change.</span>
     </label>
-    <label class="online" id="onlineRow" hidden>
-      <input type="checkbox" id="online">
-      <span>Show online voices too. These send your words to the company that makes your browser.</span>
-    </label>
-    <details class="help">
-      <summary>Get a clearer woman's voice on Android</summary>
-      <p>Your phone decides who speaks. To pick a natural woman's voice, for free:</p>
-      <ol>
-        <li>Open your phone's <b>Settings</b> and search for <b>text-to-speech</b>.</li>
-        <li>Choose Google's speech engine as the preferred engine.</li>
-        <li>Tap the gear next to it, then <b>Install voice data</b>.</li>
-        <li>Tap <b>English (United States)</b> and download it if asked.</li>
-        <li>Tap each voice to hear it, and leave your favorite selected.</li>
-        <li>Close this page fully and open it again.</li>
-      </ol>
-    </details>
-    <p class="note">The voices come from your own device, so they sound different on every phone. Your words stay on this device, and closing the tab erases them.</p>
+    <p class="note">The voice is Heart, a free AI voice from the open-source Kokoro project. She runs on your own device, so your words are never sent anywhere. Closing the tab erases them.</p>
   </section>
 
   <div class="dock">
@@ -85,7 +65,7 @@
   </div>
 </main>
 <noscript><p class="nojs">FreeSpeak needs JavaScript turned on to read your words aloud.</p></noscript>
-<script src="speech.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="speech.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<!-- The page itself cannot contact any server. Only voice-worker.js can, to download the voice. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src blob: data:; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#090B18">
+<meta name="description" content="Type whatever comes to mind, then hear your exact words read aloud. Free, no sign-up.">
+<title>FreeSpeak: type it, hear it</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090B18'/%3E%3Cpath d='M11 8v16l13-8z' fill='%2300F0FF'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css?v=4">
+</head>
+<body data-state="idle">
+<main class="app">
+  <header class="top">
+    <h1>FreeSpeak</h1>
+    <p class="count"><span id="count">0</span> <span id="countLabel">words</span></p>
+  </header>
+
+  <div class="pad">
+    <label class="sr" for="text">Your words</label>
+    <textarea id="text" placeholder="Start typing. Don't stop to fix anything."
+      spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"
+      data-gramm="false" data-gramm_editor="false" data-lt-active="false" translate="no"></textarea>
+  </div>
+
+  <div class="speed">
+    <button type="button" id="slower" aria-label="Slower">&minus;</button>
+    <div id="dial" class="dial" role="slider" tabindex="0" aria-label="Voice speed">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="track" cx="60" cy="60" r="48" pathLength="360" stroke-dasharray="270 90" transform="rotate(135 60 60)"/>
+        <circle class="fill" id="dialFill" cx="60" cy="60" r="48" pathLength="360" stroke-dasharray="0 360" transform="rotate(135 60 60)"/>
+        <g id="dialKnob"><circle class="knob" cx="108" cy="60" r="9"/></g>
+      </svg>
+      <p class="reading"><b id="dialValue"></b><span>speed</span></p>
+    </div>
+    <button type="button" id="faster" aria-label="Faster">+</button>
+  </div>
+
+  <div class="tools">
+    <button type="button" id="copy" disabled>Copy text</button>
+    <button type="button" id="clear" disabled>Clear</button>
+  </div>
+
+  <section class="settings" aria-label="Voice settings">
+    <label class="online">
+      <input type="checkbox" id="guess" checked>
+      <span>Guess my sentences. The voice pauses where a sentence seems to end. Your words don't change.</span>
+    </label>
+    <p class="note">The voice is Heart, a free AI voice from the open-source Kokoro project. She runs on your own device, so your words are never sent anywhere. Closing the tab erases them.</p>
+  </section>
+
+  <div class="dock">
+    <p class="now" id="now" aria-hidden="true" hidden></p>
+    <p class="status" id="status" role="status"></p>
+    <div class="bar" aria-hidden="true"><i id="bar"></i></div>
+    <div class="controls">
+      <button type="button" id="play" class="big start">START</button>
+      <button type="button" id="stop" class="big stop" disabled>STOP</button>
+      <button type="button" id="replay" disabled>Replay</button>
+      <button type="button" id="pause" disabled>Pause</button>
+    </div>
+  </div>
+</main>
+<noscript><p class="nojs">FreeSpeak needs JavaScript turned on to read your words aloud.</p></noscript>
+<script src="speech.js?v=4"></script>
+<script src="app.js?v=4"></script>
+</body>
+</html>
